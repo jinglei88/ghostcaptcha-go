@@ -19,12 +19,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const Version = "0.1.0"
+const Version = "1.0.0"
+
+var actionPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[._][a-z0-9]+){0,3}$`)
 
 // Config 是客户端配置。
 type Config struct {
@@ -76,6 +79,7 @@ type Verdict struct {
 	IssuedAt  string
 	ExpiresAt string
 	Nonce     string
+	Action    string
 	RequestID string
 }
 
@@ -221,16 +225,23 @@ func decodeEnvelope(r *response) envelope {
 	return env
 }
 
-// VerifyTicket 校验票据。
-//
+// VerifyTicketAction 校验票据和业务动作。
 // 通过：Verdict{Valid:true, ...}。
 // 不通过（1011/1007/1003/网络/5xx）：Verdict{Valid:false}，网络/5xx 的 Retryable=true。
 // 配置错误（1001/1002）：返回 *APIError —— 那是部署问题，不该被静默当成"用户没通过"。
-func (c *Client) VerifyTicket(ctx context.Context, ticket string) (Verdict, error) {
+func (c *Client) VerifyTicketAction(ctx context.Context, ticket, action string) (Verdict, error) {
+	action = strings.TrimSpace(action)
+	if action == "" || len(action) > 64 || !actionPattern.MatchString(action) {
+		return Verdict{}, fmt.Errorf("ghostcaptcha: action 格式错误，例如 account.register 或 sms.send")
+	}
 	if strings.TrimSpace(ticket) == "" {
 		return Verdict{Valid: false, Reason: "empty_ticket"}, nil
 	}
-	r, err := c.request(ctx, http.MethodPost, "/v1/ticket/verify", map[string]string{"ticket": ticket})
+	payload := map[string]string{"ticket": ticket}
+	if strings.TrimSpace(action) != "" {
+		payload["action"] = strings.TrimSpace(action)
+	}
+	r, err := c.request(ctx, http.MethodPost, "/v1/ticket/verify", payload)
 	if err != nil {
 		if errors.Is(err, errNetwork) {
 			return Verdict{Valid: false, Reason: "verify_unavailable", Detail: err.Error(), Retryable: true}, nil
@@ -250,6 +261,7 @@ func (c *Client) VerifyTicket(ctx context.Context, ticket string) (Verdict, erro
 		IssuedAt  string `json:"issued_at"`
 		ExpiresAt string `json:"expires_at"`
 		Nonce     string `json:"nonce"`
+		Action    string `json:"action"`
 	}
 	_ = json.Unmarshal(env.Data, &data)
 
@@ -257,7 +269,7 @@ func (c *Client) VerifyTicket(ctx context.Context, ticket string) (Verdict, erro
 		return Verdict{
 			Valid: true, Score: data.Score, SiteID: data.SiteID,
 			IssuedAt: data.IssuedAt, ExpiresAt: data.ExpiresAt,
-			Nonce: data.Nonce, RequestID: r.requestID,
+			Nonce: data.Nonce, Action: data.Action, RequestID: r.requestID,
 		}, nil
 	}
 	reason := data.Reason

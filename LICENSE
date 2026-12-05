@@ -1,0 +1,14 @@
+GhostCAPTCHA Go SDK License
+
+Copyright (c) 2026 GhostCAPTCHA.
+All rights reserved.
+
+This package is proprietary software. You may install and use the compiled
+GhostCAPTCHA Go SDK solely to integrate with an authorized GhostCAPTCHA
+account and service. You may not sell, sublicense, redistribute, publish,
+modify, reverse engineer, or create derivative works from this package or its
+source code without prior written permission from GhostCAPTCHA.
+
+The SDK is provided "as is", without warranty of any kind. GhostCAPTCHA is
+not liable for any claim, damages, or other liability arising from the use of
+the SDK, except to the extent required by applicable law.

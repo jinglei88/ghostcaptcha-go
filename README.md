@@ -5,8 +5,12 @@
 ## 安装
 
 ```bash
-go get github.com/jinglei88/ghostcaptcha-go@v0.1.0
+go get github.com/jinglei88/ghostcaptcha-go@v1.0.0
 ```
+
+> 1.0.0 是破坏性版本：`VerifyTicketAction(ctx, ticket, action)` 必填 `action`。
+> 如果 `go get` 报 `unknown revision`，说明 proxy 还没同步到 `v1.0.0`，稍后重试，
+> 或先用下面的本地 replace 联调。
 
 内网或需要改源码时，用本地 replace：
 
@@ -29,7 +33,7 @@ c, err := ghostcaptcha.New(ghostcaptcha.Config{
 })
 if err != nil { log.Fatal(err) }
 
-v, err := c.VerifyTicket(ctx, ticket)
+v, err := c.VerifyTicketAction(ctx, ticket, "account.register")
 if err != nil {
     // 1001/1002 配置错误：告警并拒绝，不要放行
     var apiErr *ghostcaptcha.APIError

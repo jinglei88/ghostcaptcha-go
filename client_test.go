@@ -41,7 +41,7 @@ func TestVerifyTicketSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v, err := newClient(t, srv.URL).VerifyTicket(context.Background(), "ticket-1")
+	v, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "ticket-1", "account.register")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +51,45 @@ func TestVerifyTicketSuccess(t *testing.T) {
 	if gotKey != testKey || gotSecret != testSecret {
 		t.Fatalf("鉴权头不对: %q %q", gotKey, gotSecret)
 	}
-	if gotBody != `{"ticket":"ticket-1"}` {
+	var payload map[string]string
+	if err := json.Unmarshal([]byte(gotBody), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["ticket"] != "ticket-1" || payload["action"] != "account.register" {
 		t.Fatalf("body 不对: %s", gotBody)
+	}
+}
+
+func TestVerifyTicketAction(t *testing.T) {
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		json.NewEncoder(w).Encode(map[string]any{"code": 0, "message": "ok", "data": map[string]any{"valid": true}})
+	}))
+	defer srv.Close()
+	v, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "ticket-1", "sms.send")
+	if err != nil || !v.Valid {
+		t.Fatalf("动作绑定验票失败: %+v err=%v", v, err)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal([]byte(gotBody), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["ticket"] != "ticket-1" || payload["action"] != "sms.send" {
+		t.Fatalf("动作 body 不对: %s", gotBody)
+	}
+}
+
+func TestVerifyTicketActionRejectsInvalidActionLocally(t *testing.T) {
+	c, err := New(Config{BaseURL: "http://127.0.0.1:1", SiteKey: testKey, SiteSecret: testSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"", "SMS.SEND", "sms/send", "user name"} {
+		if _, err := c.VerifyTicketAction(context.Background(), "ticket", action); err == nil {
+			t.Fatalf("非法 action %q 应在本地拒绝", action)
+		}
 	}
 }
 
@@ -66,7 +103,7 @@ func TestInvalidTicket(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v, err := newClient(t, srv.URL).VerifyTicket(context.Background(), "used")
+	v, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "used", "account.register")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +119,7 @@ func TestConfigError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := newClient(t, srv.URL).VerifyTicket(context.Background(), "t")
+	_, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "t", "account.register")
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != 1002 {
 		t.Fatalf("应返回 *APIError 1002，实际 %v", err)
@@ -109,7 +146,7 @@ func TestHMAC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.VerifyTicket(context.Background(), "ticket-hmac")
+	v, err := c.VerifyTicketAction(context.Background(), "ticket-hmac", "account.register")
 	if err != nil || !v.Valid || !verified {
 		t.Fatalf("HMAC 校验失败: %+v %v verified=%v", v, err, verified)
 	}
@@ -126,7 +163,7 @@ func TestTimeoutFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.VerifyTicket(context.Background(), "t")
+	v, err := c.VerifyTicketAction(context.Background(), "t", "account.register")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +179,7 @@ func TestEmptyTicketNoRequest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v, err := newClient(t, srv.URL).VerifyTicket(context.Background(), "")
+	v, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "", "account.register")
 	if err != nil || v.Valid || v.Reason != "empty_ticket" {
 		t.Fatalf("空票据结果不对: %+v %v", v, err)
 	}
@@ -158,7 +195,7 @@ func TestServerErrorRetryable(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v, err := newClient(t, srv.URL).VerifyTicket(context.Background(), "t")
+	v, err := newClient(t, srv.URL).VerifyTicketAction(context.Background(), "t", "account.register")
 	if err != nil || v.Valid || !v.Retryable {
 		t.Fatalf("5xx 应可重试但拒绝: %+v %v", v, err)
 	}
